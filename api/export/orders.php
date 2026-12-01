@@ -260,7 +260,7 @@ if (!empty($orders)) {
     $udSql = "SELECT order_id, date, is_all_day, time_start, time_end
               FROM order_repair_unavail_dates
               WHERE order_id IN ({$placeholders})
-              ORDER BY order_id, date";
+              ORDER BY order_id, date, is_all_day DESC, time_start, time_end, id"; // 同じ日は終日→開始時刻の早い順
     foreach (query($udSql, $idParams) as $row) {
         $unavailDates[$row['order_id']][] = $row;
     }

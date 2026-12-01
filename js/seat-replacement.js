@@ -99,7 +99,12 @@
       }
 
       unavailableSlots.push(slot);
-      unavailableSlots.sort(function(a, b) { return a.date.localeCompare(b.date); });
+      // 日付順、同じ日は終日→開始時刻→終了時刻の早い順（検証20261201 No.5）
+      unavailableSlots.sort(function(a, b) {
+        if (a.date !== b.date) return a.date.localeCompare(b.date);
+        if (a.isAllDay !== b.isAllDay) return a.isAllDay ? -1 : 1;
+        return (a.timeStart || '').localeCompare(b.timeStart || '') || (a.timeEnd || '').localeCompare(b.timeEnd || '');
+      });
       renderSlots();
       resetSlotForm();
     }

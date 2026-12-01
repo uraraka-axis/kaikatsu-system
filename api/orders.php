@@ -189,7 +189,7 @@ $unavailDates = [];
 $unavailDatesSql = "SELECT order_id, date, is_all_day, time_start, time_end
                     FROM order_repair_unavail_dates
                     WHERE order_id IN ({$placeholders})
-                    ORDER BY date";
+                    ORDER BY date, is_all_day DESC, time_start, time_end, id"; // 同じ日は終日→開始時刻の早い順（検証20261201 No.5）
 $unavailDateRows = query($unavailDatesSql, $idParams);
 foreach ($unavailDateRows as $row) {
     $unavailDates[$row['order_id']][] = $row;
