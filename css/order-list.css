@@ -92,6 +92,7 @@
 .order-row.club-replacement { border-left: 4px solid #15803d; }
 .order-row.chair-equipment { border-left: 4px solid #0891b2; }
 .order-row.chair-repair { border-left: 4px solid #c2410c; }
+.order-row.pelvic-repair { border-left: 4px solid #be185d; }
 
 /* ===== Status / Type Badges ===== */
 .status-requesting      { background-color: #fef3c7; color: #92400e; }
@@ -117,6 +118,7 @@
 .type-chair-equipment { background-color: #ecfeff; color: #0891b2; }
 .type-club-replacement { background-color: #f0fdf4; color: #15803d; }
 .type-chair-repair { background-color: #fff7ed; color: #c2410c; }
+.type-pelvic-repair { background-color: #fdf2f8; color: #be185d; }
 
 /* ===== Detail Panel ===== */
 .detail-panel {

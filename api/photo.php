@@ -30,7 +30,7 @@ try {
 
     // 写真情報＋発注の店舗コードを取得
     $row = getOne(
-        'SELECT p.order_id, p.photo_kind, p.sort_order, p.file_path, p.original_filename, p.mime_type, o.shop_code
+        'SELECT p.order_id, p.photo_kind, p.sort_order, p.file_path, p.original_filename, p.mime_type, o.shop_code, o.type AS order_type
            FROM order_photos p
            JOIN orders o ON p.order_id = o.id
           WHERE p.id = :id',
@@ -47,6 +47,7 @@ try {
     //   - shop: 自店のみ
     //   - zone: 自分の zone 配下のエリアに属する店舗のみ
     //   - area: 自分の area 配下の店舗のみ
+    //   - partner/partner_view: 骨盤底筋チェア修理（pelvic-repair）の写真のみ（全店）
     $user = getCurrentUser();
     $allowed = false;
     if (in_array($user['role'], ['admin', 'system'], true)) {
@@ -67,6 +68,8 @@ try {
             [':sc' => $row['shop_code'], ':ac' => $user['area_code']]
         );
         $allowed = ($check !== null);
+    } elseif (isPartnerRole($user['role'])) {
+        $allowed = ($row['order_type'] === 'pelvic-repair');
     }
     if (!$allowed) {
         http_response_code(403);

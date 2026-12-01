@@ -43,10 +43,15 @@ if ($user['role'] === 'shop') {
     // area はエリア縛り
     $areaCode = $user['area_code'];
     $zoneCode = '';
+} elseif (isPartnerRole($user['role'])) {
+    // 修理パートナー（フロムナウ様・NTJ様）は骨盤底筋チェア修理のみ（全店分）
+    $type = 'pelvic-repair';
+} elseif (!in_array($user['role'], ['admin', 'system'], true)) {
+    jsonError('権限がありません', 403);
 }
 
 // --- バリデーション ---
-if ($type !== '' && !in_array($type, ['repair', 'equipment', 'parts', 'seat-replacement', 'chair-equipment', 'club-replacement', 'chair-repair'], true)) {
+if ($type !== '' && !in_array($type, ['repair', 'equipment', 'parts', 'seat-replacement', 'chair-equipment', 'club-replacement', 'chair-repair', 'pelvic-repair'], true)) {
     jsonError('不正な種別パラメータです');
 }
 if ($status !== '' && !in_array($status, ['0', '1', '2', '3', '4'], true)) {
@@ -167,6 +172,16 @@ $chairRepairSql = "SELECT order_id, serial_no, applicant, issue, repair_schedule
 $chairRepairRows = query($chairRepairSql, $idParams);
 foreach ($chairRepairRows as $row) {
     $chairRepairDetails[$row['order_id']] = $row;
+}
+
+// --- 骨盤底筋チェア修理詳細 ---
+$pelvicRepairDetails = [];
+$pelvicRepairSql = "SELECT order_id, serial_no, issue, confirmed, repair_schedule_date, repair_completed_date
+                    FROM order_pelvic_repair_details
+                    WHERE order_id IN ({$placeholders})";
+$pelvicRepairRows = query($pelvicRepairSql, $idParams);
+foreach ($pelvicRepairRows as $row) {
+    $pelvicRepairDetails[$row['order_id']] = $row;
 }
 
 // --- 修理不可日 ---
@@ -322,6 +337,16 @@ foreach ($orders as $order) {
         $item['photos']                = $photoData[$id] ?? [];
         // モック06の一覧表記: マッサージチェア（製造番号）
         $item['content_label']         = 'マッサージチェア' . (($cr['serial_no'] ?? '') !== '' ? '（' . $cr['serial_no'] . '）' : '');
+    } elseif ($orderType === 'pelvic-repair') {
+        $pr = $pelvicRepairDetails[$id] ?? null;
+        $item['serial_no']             = $pr['serial_no'] ?? '';
+        $item['issue']                 = $pr['issue'] ?? '';
+        $item['repair_schedule_date']  = $pr['repair_schedule_date'] ?? null;
+        $item['repair_completed_date'] = $pr['repair_completed_date'] ?? null;
+        $item['unavail_dates']         = $unavailDates[$id] ?? [];
+        $item['unavail_days']          = $unavailDays[$id] ?? [];
+        $item['photos']                = $photoData[$id] ?? [];
+        $item['content_label']         = '骨盤底筋チェア' . (($pr['serial_no'] ?? '') !== '' ? '（' . $pr['serial_no'] . '）' : '');
     } elseif (isEquipmentLikeType($orderType)) {
         $items = $equipItems[$id] ?? [];
         $item['equip_items'] = $items;

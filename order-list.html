@@ -12,12 +12,12 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/common.css?v=20260606">
-  <link rel="stylesheet" href="css/order-list.css?v=20261113b">
+  <link rel="stylesheet" href="css/order-list.css?v=20261125">
 </head>
 <body>
   <header class="header" data-title="発注一覧"></header>
   <nav class="nav" data-active="order-list.html"></nav>
-  <script src="js/common-nav.js?v=20261110b"></script>
+  <script src="js/common-nav.js?v=20261125"></script>
   <main class="main">
     <!-- Admin Filter Bar -->
     <div class="admin-filter-bar" id="adminFilterBar">
@@ -70,6 +70,7 @@
             <option value="seat-replacement">シート交換</option>
             <option value="club-replacement">代替ゴルフ</option>
             <option value="chair-repair">チェア修理依頼</option>
+            <option value="pelvic-repair">骨盤チェア修理依頼</option>
           </select>
         </div>
         <div class="filter-group">
@@ -77,7 +78,7 @@
           <select class="form-select" id="adminFilterStatus" onchange="applyFilters()">
             <option value="">すべて</option>
             <option value="0">依頼中</option>
-            <option value="1">発注済</option>
+            <option value="1">発注済/見積依頼済/修理手配済</option>
             <option value="2">配達中/修理待ち</option>
             <option value="3">納品済/修理済</option>
             <option value="4">完了</option>
@@ -107,6 +108,7 @@
             <option value="seat-replacement">シート交換</option>
             <option value="club-replacement">代替ゴルフ</option>
             <option value="chair-repair">チェア修理</option>
+            <option value="pelvic-repair">骨盤チェア修理</option>
           </select>
         </div>
         <div class="filter-group">
@@ -114,7 +116,7 @@
           <select class="form-select" id="filterStatus" onchange="applyFilters()">
             <option value="">すべて</option>
             <option value="0">依頼中</option>
-            <option value="1">発注済</option>
+            <option value="1">発注済/見積依頼済/修理手配済</option>
             <option value="2">配達中/修理待ち</option>
             <option value="3">納品済/修理済</option>
             <option value="4">完了</option>
@@ -213,6 +215,6 @@
     </div>
   </div>
 
-  <script src="js/order-list.js?v=20261113e"></script>
+  <script src="js/order-list.js?v=20261125b"></script>
 </body>
 </html>

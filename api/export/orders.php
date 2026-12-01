@@ -60,10 +60,15 @@ if ($user['role'] === 'shop') {
 } elseif ($user['role'] === 'area') {
     $areaCode = $user['area_code'] ?? '';
     $zoneCode = '';
+} elseif (isPartnerRole($user['role'])) {
+    // 修理パートナー（フロムナウ様・NTJ様）は骨盤底筋チェア修理のみ（全店分）
+    $type = 'pelvic-repair';
+} elseif (!in_array($user['role'], ['admin', 'system'], true)) {
+    jsonError('権限がありません', 403);
 }
 
 // --- バリデーション ---
-if ($type !== '' && !in_array($type, ['repair', 'equipment', 'parts', 'seat-replacement', 'chair-equipment', 'club-replacement', 'chair-repair'], true)) {
+if ($type !== '' && !in_array($type, ['repair', 'equipment', 'parts', 'seat-replacement', 'chair-equipment', 'club-replacement', 'chair-repair', 'pelvic-repair'], true)) {
     jsonError('不正な種別パラメータです');
 }
 if ($status !== '' && !in_array($status, ['0', '1', '2', '3', '4'], true)) {
@@ -79,6 +84,7 @@ $typeLabels = [
     'seat-replacement' => 'シート交換',
     'club-replacement' => '代替ゴルフ',
     'chair-repair'     => 'チェア修理',
+    'pelvic-repair'    => '骨盤チェア修理',
 ];
 
 $statusLabels = [
@@ -87,6 +93,17 @@ $statusLabels = [
     2 => '配達中/修理待ち',
     3 => '納品済/修理済',
     4 => '完了',
+];
+// 種別ごとに呼び名が異なるステータス（一覧画面 js/order-list.js の STATUS_LABELS_BY_TYPE と揃える）
+$statusLabelsByType = [
+    'repair'           => [1 => '発注済', 2 => '修理待ち', 3 => '修理済'],
+    'chair-repair'     => [1 => '発注済', 2 => '修理待ち', 3 => '修理済'],
+    'seat-replacement' => [1 => '見積依頼済', 2 => '修理待ち', 3 => '修理済'],
+    'equipment'        => [2 => '配達中', 3 => '納品済'],
+    'chair-equipment'  => [2 => '配達中', 3 => '納品済'],
+    'parts'            => [2 => '配達中', 3 => '納品済'],
+    'club-replacement' => [2 => '配達中', 3 => '納品済'],
+    'pelvic-repair'    => [1 => '修理手配済'],
 ];
 
 // カテゴリ名は categories マスタから取得（固定マップをやめ、カテゴリ増設に対応）
@@ -168,6 +185,7 @@ $orders = query($sql, $params);
 $repairDetails          = [];
 $seatReplacementDetails = [];
 $chairRepairDetails     = [];
+$pelvicRepairDetails    = [];
 $partsDetails           = [];
 $clubDetails            = [];
 $equipItems             = [];
@@ -195,6 +213,13 @@ if (!empty($orders)) {
                 WHERE order_id IN ({$placeholders})";
     foreach (query($seatSql, $idParams) as $row) {
         $seatReplacementDetails[$row['order_id']] = $row;
+    }
+
+    $pelvicSql = "SELECT order_id, serial_no, issue, repair_schedule_date, repair_completed_date
+                  FROM order_pelvic_repair_details
+                  WHERE order_id IN ({$placeholders})";
+    foreach (query($pelvicSql, $idParams) as $row) {
+        $pelvicRepairDetails[$row['order_id']] = $row;
     }
 
     $chairRepairSql = "SELECT order_id, serial_no, applicant, issue, repair_schedule_date, repair_completed_date
@@ -363,11 +388,11 @@ function fillSheet($sheet, array $headers, array $rows, array $moneyIdx, array $
 // --- 種別ごとの行データ生成 ---
 $shopOf = fn($o) => $o['shop_code'] . ':' . $o['shop_name'];
 $catOf  = fn($o) => $categoryLabels[$o['category_code']] ?? $o['category_code'];
-$stOf   = fn($o) => $statusLabels[(int)$o['status']] ?? (string)$o['status'];
+$stOf   = fn($o) => $statusLabelsByType[$o['type']][(int)$o['status']] ?? $statusLabels[(int)$o['status']] ?? (string)$o['status'];
 $finOf  = fn($o) => $o['final_amount'] !== null ? (int)$o['final_amount'] : '';
 
 // 種別ごとに発注を仕分け（メインクエリの並び順を維持）
-$byType = ['equipment' => [], 'chair-equipment' => [], 'repair' => [], 'chair-repair' => [], 'parts' => [], 'seat-replacement' => [], 'club-replacement' => []];
+$byType = ['equipment' => [], 'chair-equipment' => [], 'repair' => [], 'chair-repair' => [], 'parts' => [], 'seat-replacement' => [], 'club-replacement' => [], 'pelvic-repair' => []];
 foreach ($orders as $o) {
     if (isset($byType[$o['type']])) {
         $byType[$o['type']][] = $o;
@@ -460,6 +485,24 @@ $sheetSpecs['chair-repair'] = [
     'rows' => $rows, 'money' => [11], 'center' => [12], 'wrap' => [6, 7, 8],
 ];
 
+// 骨盤底筋チェア修理（金額なし。修理手配・完了はフロムナウ様が更新）
+$rows = [];
+foreach ($byType['pelvic-repair'] as $o) {
+    $pr = $pelvicRepairDetails[$o['id']] ?? [];
+    $rows[] = [
+        $o['date'], $o['id'], $shopOf($o), $catOf($o),
+        $pr['serial_no'] ?? '', $pr['issue'] ?? '',
+        fmtUnavailDates($unavailDates[$o['id']] ?? null), fmtUnavailDays($unavailDays[$o['id']] ?? null),
+        $pr['repair_schedule_date'] ?? '', $pr['repair_completed_date'] ?? '',
+        $photoCounts[$o['id']] ?? 0, $stOf($o), $o['created_at'],
+    ];
+}
+$sheetSpecs['pelvic-repair'] = [
+    'title' => '骨盤チェア修理',
+    'headers' => ['発注日','発注番号','店舗','カテゴリ','シリアルナンバー','不具合内容','対応不可日時','対応不可曜日','修理予定日','修理完了日','写真枚数','ステータス','登録日時'],
+    'rows' => $rows, 'money' => [], 'center' => [10], 'wrap' => [5, 6, 7],
+];
+
 // シート交換
 $rows = [];
 foreach ($byType['seat-replacement'] as $o) {
@@ -517,7 +560,7 @@ $sheetSpecs['club-replacement'] = [
 $spreadsheet = new Spreadsheet();
 $spreadsheet->getDefaultStyle()->getFont()->setName('Meiryo UI');
 
-$sheetOrder = ['equipment', 'chair-equipment', 'repair', 'chair-repair', 'parts', 'seat-replacement', 'club-replacement'];
+$sheetOrder = ['equipment', 'chair-equipment', 'repair', 'chair-repair', 'pelvic-repair', 'parts', 'seat-replacement', 'club-replacement'];
 $created = 0;
 foreach ($sheetOrder as $t) {
     $spec = $sheetSpecs[$t];

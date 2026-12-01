@@ -46,6 +46,61 @@ if ($order['cancelled_at'] !== null) {
 $currentStatus = (int)$order['status'];
 $orderType     = $order['type'];
 
+// --- 骨盤底筋チェア修理: フロムナウ様（partner）だけが日付とメモを編集できる（金額なし） ---
+if ($orderType === 'pelvic-repair') {
+    if ($user['role'] !== 'partner') {
+        jsonError('骨盤底筋チェア修理はフロムナウ様のみ編集できます', 403);
+    }
+    $pelvicUpdate = [];
+    $pelvicVals   = [':oid' => $orderId];
+    if (array_key_exists('repair_schedule_date', $input)) {
+        if (!in_array($currentStatus, [1, 4], true) || !isValidDateString($input['repair_schedule_date'])) {
+            jsonError('修理予定日は修理手配済以降に日付で入力してください');
+        }
+        $pelvicUpdate[] = 'repair_schedule_date = :rsd';
+        $pelvicVals[':rsd'] = $input['repair_schedule_date'];
+    }
+    if (array_key_exists('repair_completed_date', $input)) {
+        if ($currentStatus !== 4 || !isValidDateString($input['repair_completed_date'])) {
+            jsonError('修理完了日は完了後に日付で入力してください');
+        }
+        $pelvicUpdate[] = 'repair_completed_date = :rcd';
+        $pelvicVals[':rcd'] = $input['repair_completed_date'];
+    }
+    try {
+        beginTransaction();
+        if (!empty($pelvicUpdate)) {
+            execute(
+                'UPDATE order_pelvic_repair_details SET ' . implode(', ', $pelvicUpdate) . ' WHERE order_id = :oid',
+                $pelvicVals
+            );
+        }
+        if (isset($input['memo'])) {
+            $latestHistory = getOne(
+                'SELECT id FROM order_status_history WHERE order_id = :oid ORDER BY id DESC LIMIT 1',
+                [':oid' => $orderId]
+            );
+            if ($latestHistory !== null) {
+                execute(
+                    'UPDATE order_status_history SET memo = :memo WHERE id = :id',
+                    [':memo' => (string)$input['memo'], ':id' => $latestHistory['id']]
+                );
+            }
+        }
+        commit();
+    } catch (Throwable $e) {
+        rollback();
+        error_log('Update info (pelvic) error: ' . $e->getMessage());
+        jsonError('更新に失敗しました', 500);
+    }
+    jsonResponse(['success' => true, 'order_id' => $orderId]);
+}
+
+// シート交換は「見積依頼済(1)」の段階では見積金額を入力しない（修理待ちにする時に入力・2026-12 変更）
+if ($orderType === 'seat-replacement' && $currentStatus === 1 && isset($input['estimate_amount'])) {
+    jsonError('見積依頼済の段階では見積金額は入力できません。「修理待ちにする」で入力してください');
+}
+
 // --- 権限チェック ---
 if (in_array($user['role'], ['admin', 'system'], true)) {
     // 管理者 / システム管理者: ステータス1以上（発注済以降）で編集可

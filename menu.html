@@ -16,7 +16,7 @@
 </head>
 <body>
   <header class="header" data-title="メニュー"></header>
-  <script src="js/common-nav.js?v=20261110b"></script>
+  <script src="js/common-nav.js?v=20261125"></script>
 
   <main class="main">
     <div class="menu-container">
@@ -98,8 +98,8 @@
             </div>
           </a>
 
-          <!-- 骨盤底筋チェア修理依頼: 専用画面リリースまでの暫定で Googleフォームを新しいタブで開く（URL は common-nav.js の PELVIC_CHAIR_FORM_URL） -->
-          <a href="#" class="menu-card" id="pelvicChairFormCard" target="_blank" rel="noopener">
+          <!-- 骨盤底筋チェア修理依頼（2026-12 Googleフォームから専用画面へ切替） -->
+          <a href="pelvic-repair-order.html" class="menu-card" id="pelvicChairFormCard">
             <div class="menu-card-icon">
               <!-- 骨盤底筋チェア (包み込むシェル + 座面 + 丸い本体 + 台座) -->
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5V7c0-1.9 1.3-3 3-3h8c1.7 0 3 1.1 3 3v5.5"></path><path d="M8 12.5v-2.5h8v2.5"></path><path d="M4 12.5h16v1.5c0 2.8-3.6 5-8 5s-8-2.2-8-5z"></path><path d="M12 19v1.5M8 21.5l4-1 4 1"></path></svg>
@@ -133,7 +133,7 @@
             </div>
           </a>
         </div>
-        <div class="menu-note" id="pelvicChairFormNote">※「骨盤底筋チェア修理依頼」「【都度発注】サプリメント在庫発注」は、Googleフォームが新しいタブで開きます。</div>
+        <div class="menu-note" id="pelvicChairFormNote">※「【都度発注】サプリメント在庫発注」は、Googleフォームが新しいタブで開きます。</div>
       </div>
 
       <!-- 管理メニュー -->
@@ -150,7 +150,7 @@
             </div>
           </a>
 
-          <a href="budget-management.html" class="menu-card">
+          <a href="budget-management.html" class="menu-card" id="budgetMenuCard">
             <div class="menu-card-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>
             </div>
@@ -160,7 +160,7 @@
             </div>
           </a>
 
-          <a href="procurement-history.html" class="menu-card">
+          <a href="procurement-history.html" class="menu-card" id="procurementMenuCard">
             <div class="menu-card-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
             </div>
@@ -204,16 +204,23 @@
     document.getElementById('adminSection').style.display = 'none';
     document.getElementById('systemMenuCard').style.display = 'none';
 
-    // 骨盤底筋チェア修理依頼カードのリンク先（Googleフォーム。common-nav.js で定義）
-    document.getElementById('pelvicChairFormCard').href = window.PELVIC_CHAIR_FORM_URL;
-
     // サプリメントサーバー専用備品の発注フォーム（快活様より受領 2026-11-12・メニュー表示名も先方指定）
     var SUPPLEMENT_FORM_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSc3mkH_96-CRunmlnY8z586o8GIPImGvWU-VF_Tr_YQF_T_LQ/viewform';
     document.getElementById('supplementFormCard').href = SUPPLEMENT_FORM_URL;
 
     window.addEventListener('userLoaded', function(e) {
       var user = e.detail;
-      if (user.role === 'admin') {
+      if (user.role === 'partner' || user.role === 'partner_view') {
+        // 修理パートナー（フロムナウ様・NTJ様）: 発注一覧（骨盤底筋チェア修理）のみ。締めスケジュールも不要
+        document.getElementById('budgetMenuCard').style.display = 'none';
+        document.getElementById('procurementMenuCard').style.display = 'none';
+        var schedule = document.querySelector('.schedule-section');
+        if (schedule) schedule.style.display = 'none';
+        var orderListDesc = document.querySelector('a[href="order-list.html"] .menu-card-desc');
+        if (orderListDesc) orderListDesc.textContent = user.role === 'partner'
+          ? '骨盤底筋チェア修理の確認・更新ができます'
+          : '骨盤底筋チェア修理の状況を確認できます';
+      } else if (user.role === 'admin') {
         // 商品部: 管理者メニューのみ表示 (監査ログ閲覧カードは非表示のまま)
         document.getElementById('adminSection').style.display = '';
       } else if (user.role === 'system') {

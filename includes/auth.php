@@ -324,6 +324,51 @@ function requireLogin(): void
         header('Location: ' . BASE_URL . '/login.html');
         exit;
     }
+    requirePartnerAllowedScript();
+}
+
+/**
+ * 修理パートナー（partner / partner_view）が呼べる API を限定する。
+ *
+ * パートナーは外部業者のため、骨盤底筋チェア修理の一覧・ステータス更新に必要な
+ * API だけを許可し、それ以外（予算・マスタ管理・他種別の発注など）は 403 にする。
+ * 各 API 側でも type=pelvic-repair への絞り込みを行う（二重の防御）。
+ */
+function requirePartnerAllowedScript(): void
+{
+    $role = $_SESSION['user']['role'] ?? null;
+    if ($role !== 'partner' && $role !== 'partner_view') {
+        return;
+    }
+    $allowed = [
+        'api/me.php',
+        'api/logout.php',
+        'api/orders.php',
+        'api/orders/status.php',
+        'api/orders/update-info.php',
+        'api/photo.php',
+        'api/export/orders.php',
+        'api/master/zones.php',
+        'api/master/areas.php',
+        'api/master/shops.php',
+        'api/master/categories.php',
+    ];
+    $root   = realpath(dirname(__DIR__));
+    $script = realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? ''));
+    $rel    = ($root !== false && $script !== false && str_starts_with($script, $root . DIRECTORY_SEPARATOR))
+        ? str_replace(DIRECTORY_SEPARATOR, '/', substr($script, strlen($root) + 1))
+        : '';
+    if (in_array($rel, $allowed, true)) {
+        return;
+    }
+    http_response_code(403);
+    if (isApiRequest()) {
+        header('Content-Type: application/json; charset=utf-8');
+        echo json_encode(['success' => false, 'error' => '権限がありません'], JSON_UNESCAPED_UNICODE);
+    } else {
+        echo '403 Forbidden';
+    }
+    exit;
 }
 
 /**

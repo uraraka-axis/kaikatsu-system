@@ -47,8 +47,10 @@ $config = [
             'header'      => 'ロール',
             'type'        => 'string',
             'required'    => true,
-            'pattern'     => '/^(shop|admin|system|zone|area)$/',
-            'pattern_msg' => 'shop / admin / system / zone / area のいずれかで指定してください',
+            // partner = 修理パートナー（骨盤底筋チェア修理の更新可・フロムナウ様）
+            // partner_view = 修理パートナー（骨盤底筋チェア修理の閲覧のみ・NTJ様など）
+            'pattern'     => '/^(shop|admin|system|zone|area|partner|partner_view)$/',
+            'pattern_msg' => 'shop / admin / system / zone / area / partner / partner_view のいずれかで指定してください',
         ],
         [
             // role=shop時必須、role=admin/system/zone/area時NULL（preprocess_rowsで強制）

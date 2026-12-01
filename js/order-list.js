@@ -18,9 +18,12 @@ var STATUS_LABELS_BY_TYPE = {
   'chair-equipment':  { 0: '依頼中', 1: '発注済', 2: '配達中', 3: '納品済', 4: '完了' },
   parts:              { 0: '依頼中', 1: '発注済', 2: '配達中', 3: '納品済', 4: '完了' },
   repair:             { 0: '依頼中', 1: '発注済', 2: '修理待ち', 3: '修理済', 4: '完了' },
-  'seat-replacement': { 0: '依頼中', 1: '発注済', 2: '修理待ち', 3: '修理済', 4: '完了' },
+  // シート交換は「発注＝業者への見積依頼」のため 1 を「見積依頼済」と呼ぶ（2026-12 変更）
+  'seat-replacement': { 0: '依頼中', 1: '見積依頼済', 2: '修理待ち', 3: '修理済', 4: '完了' },
   'chair-repair':     { 0: '依頼中', 1: '発注済', 2: '修理待ち', 3: '修理済', 4: '完了' },
-  'club-replacement': { 0: '依頼中', 1: '発注済', 2: '配達中', 3: '納品済', 4: '完了' }
+  'club-replacement': { 0: '依頼中', 1: '発注済', 2: '配達中', 3: '納品済', 4: '完了' },
+  // 骨盤底筋チェア修理は 依頼中(0) → 修理手配済(1) → 完了(4) の3段階（フロムナウ様が更新）
+  'pelvic-repair':    { 0: '依頼中', 1: '修理手配済', 4: '完了' }
 };
 
 // 種別ごとのCSSクラス
@@ -31,8 +34,21 @@ var STATUS_CLASSES_BY_TYPE = {
   repair:             { 0: 'status-requesting', 1: 'status-ordered', 2: 'status-waiting-repair', 3: 'status-repaired', 4: 'status-completed' },
   'seat-replacement': { 0: 'status-requesting', 1: 'status-ordered', 2: 'status-waiting-repair', 3: 'status-repaired', 4: 'status-completed' },
   'chair-repair':     { 0: 'status-requesting', 1: 'status-ordered', 2: 'status-waiting-repair', 3: 'status-repaired', 4: 'status-completed' },
-  'club-replacement': { 0: 'status-requesting', 1: 'status-ordered', 2: 'status-delivering', 3: 'status-delivered', 4: 'status-completed' }
+  'club-replacement': { 0: 'status-requesting', 1: 'status-ordered', 2: 'status-delivering', 3: 'status-delivered', 4: 'status-completed' },
+  'pelvic-repair':    { 0: 'status-requesting', 1: 'status-waiting-repair', 4: 'status-completed' }
 };
+
+// 修理パートナー（フロムナウ様=partner は更新可 / NTJ様など=partner_view は閲覧のみ）
+function isPartnerRole(role) {
+  return role === 'partner' || role === 'partner_view';
+}
+
+// 骨盤底筋チェア修理のフィルタ用ステータス（パートナー画面）
+var PELVIC_FILTER_STATUS_OPTIONS = [
+  { value: '0', label: '依頼中' },
+  { value: '1', label: '修理手配済' },
+  { value: '4', label: '完了' }
+];
 
 // 修理ライク種別（修理と同じステータスフロー / UI を持つ）の判定
 function isRepairLikeType(type) {
@@ -150,9 +166,15 @@ function savePageSize() {
 }
 
 // ===== API Helpers =====
+// セッション切れ（401）はログイン画面へ
+function apiJson(r) {
+  if (r.status === 401) { window.location.href = 'login.html'; }
+  return r.json();
+}
+
 function apiGet(url) {
   return fetch(url, { credentials: 'same-origin' })
-    .then(function(r) { return r.json(); });
+    .then(apiJson);
 }
 
 function apiPost(url, body) {
@@ -161,7 +183,7 @@ function apiPost(url, body) {
     credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body)
-  }).then(function(r) { return r.json(); });
+  }).then(apiJson);
 }
 
 // ===== Fetch Master Data =====
@@ -400,6 +422,21 @@ function initView() {
   var btnDraft = document.getElementById('btnDraftMails');
   if (btnBulk) btnBulk.style.display = operate ? '' : 'none';
   if (btnDraft) btnDraft.style.display = operate ? '' : 'none';
+  // 修理パートナーは骨盤底筋チェア修理のみ（サーバ側で種別固定）。カテゴリ・種別の絞り込みは不要で、
+  // ステータスは 依頼中／修理手配済／完了 の3つ
+  if (currentUser && isPartnerRole(currentUser.role)) {
+    ['adminFilterCategory', 'adminFilterType'].forEach(function(id) {
+      var el = document.getElementById(id);
+      var grp = el && el.closest('.filter-group');
+      if (grp) grp.style.display = 'none';
+    });
+    var stSel = document.getElementById('adminFilterStatus');
+    if (stSel) {
+      stSel.innerHTML = '<option value="">すべて</option>' + PELVIC_FILTER_STATUS_OPTIONS.map(function(o) {
+        return '<option value="' + o.value + '">' + o.label + '</option>';
+      }).join('');
+    }
+  }
   renderTableHeader();
   loadPageSize();
   displayLimit = (pageSize === 'all') ? Number.MAX_SAFE_INTEGER : pageSize;
@@ -551,6 +588,7 @@ function renderOrders() {
                   : o.type === 'seat-replacement' ? '交換'
                   : o.type === 'club-replacement' ? '代替ゴルフ'
                   : o.type === 'chair-repair' ? 'チェア修理'
+                  : o.type === 'pelvic-repair' ? '骨盤修理'  // 列幅に収まる4文字（内容列に「骨盤底筋チェア」と出る）
                   : o.type;
     var statusClass = getStatusClass(o.status, o.type);
     var statusLabel = getStatusLabel(o.status, o.type);
@@ -664,7 +702,32 @@ function renderDetailContent(o) {
   html += '<div>';
   html += '<div class="detail-section-title store-info">依頼内容</div>';
 
-  if (isRepairLikeType(o.type)) {
+  if (o.type === 'pelvic-repair') {
+    // 骨盤底筋チェア修理: 機材は骨盤底筋チェア固定。シリアルナンバー＋不具合内容＋対応不可日時/曜日＋シリアル写真
+    html += '<div class="detail-grid">' +
+      '<div><div class="detail-label">対象機材</div><div class="detail-value">骨盤底筋チェア</div></div>' +
+      '<div><div class="detail-label">シリアルナンバー</div><div class="detail-value">' + escapeHtml(o.serial_no || '') + '</div></div>' +
+      '<div style="grid-column:1/-1;"><div class="detail-label">不具合内容</div><div class="detail-value" style="white-space:pre-wrap;">' + escapeHtml(o.issue || '') + '</div></div>' +
+    '</div>';
+    var pUnavailDates = formatUnavailDates(o.unavail_dates);
+    var pUnavailDays = formatUnavailDays(o.unavail_days);
+    if (pUnavailDates.length || pUnavailDays.length) {
+      html += '<div class="detail-grid">';
+      if (pUnavailDates.length) {
+        html += '<div><div class="detail-label">対応不可日時</div><div class="detail-value">' + pUnavailDates.join('、') + '</div></div>';
+      }
+      if (pUnavailDays.length) {
+        html += '<div><div class="detail-label">対応不可曜日</div><div class="detail-value">' + pUnavailDays.join('、') + '</div></div>';
+      }
+      html += '</div>';
+    }
+    if (o.photos && o.photos.length > 0) {
+      var pDamage = o.photos.filter(function(p) { return p.kind !== 'serial'; });
+      var pSerial = o.photos.filter(function(p) { return p.kind === 'serial'; });
+      if (pDamage.length > 0) html += renderPhotos(pDamage, '故障箇所の写真');
+      if (pSerial.length > 0) html += renderPhotos(pSerial, 'シリアルナンバーの写真');
+    }
+  } else if (isRepairLikeType(o.type)) {
     var equipLabel = o.type === 'seat-replacement' ? 'マシン名・品番' : '故障機材';
     var issueLabel = o.type === 'seat-replacement' ? '依頼内容' : '不具合内容';
     var photoLabel = o.type === 'seat-replacement' ? 'マシン写真' : '故障箇所の写真';
@@ -745,7 +808,11 @@ function renderDetailContent(o) {
     '</div>';
 
   html += '<div class="response-info-card"><div class="detail-grid">';
-  if (isRepairLikeType(o.type)) {
+  if (o.type === 'pelvic-repair') {
+    // 金額なし。修理予定日（修理手配時）・修理完了日（完了時）をフロムナウ様が入力
+    html += '<div><div class="detail-label">修理予定日</div><div class="detail-value">' + escapeHtml(o.repair_schedule_date || '—') + '</div></div>';
+    html += '<div><div class="detail-label">修理完了日</div><div class="detail-value"' + (o.repair_completed_date ? ' style="font-weight:600;color:#065f46;"' : '') + '>' + escapeHtml(o.repair_completed_date || '—') + '</div></div>';
+  } else if (isRepairLikeType(o.type)) {
     var scheduleLabel = o.type === 'seat-replacement' ? '作業予定日' : '修理予定日';
     var completedLabel = o.type === 'seat-replacement' ? '作業完了日' : '修理完了日';
     html += '<div><div class="detail-label">見積金額</div><div class="detail-value">' + (o.estimate_amount ? '¥' + Number(o.estimate_amount).toLocaleString() : '—') + '</div></div>';
@@ -921,13 +988,25 @@ window.doCancelOrder = function(orderId) {
 };
 
 function getAvailableAction(o) {
+  // 骨盤底筋チェア修理: フロムナウ様（partner）のみ 依頼中→修理手配済→完了 を更新する。
+  // 商品部・店舗・NTJ様（partner_view）は閲覧のみ（API 側でも 403 で防御）
+  if (o.type === 'pelvic-repair') {
+    if (!currentUser || currentUser.role !== 'partner') return null;
+    if (o.status === STATUS.REQUESTING) {
+      return { key: 'arrange', label: '修理手配済にする', btnClass: 'btn-sm-primary' };
+    }
+    if (o.status === STATUS.ORDERED) {
+      return { key: 'pelvic-complete', label: '完了にする', btnClass: 'btn-sm-success' };
+    }
+    return null;
+  }
   // zone / area は閲覧専用なのでアクションボタン無し（API 側でも 403 で防御）
   if (viewMode === 'admin' && !window.__canOperate) {
     return null;
   }
-  // ①依頼中 → ②発注済: 商品部（全種別）
+  // ①依頼中 → ②発注済: 商品部（全種別）。シート交換は「発注＝業者への見積依頼」のため見積依頼済
   if (o.status === STATUS.REQUESTING && viewMode === 'admin') {
-    return { key: 'order', label: '発注済にする', btnClass: 'btn-sm-primary' };
+    return { key: 'order', label: o.type === 'seat-replacement' ? '見積依頼済にする' : '発注済にする', btnClass: 'btn-sm-primary' };
   }
 
   // ②発注済 → ③配達中/修理待ち: 全種別とも商品部が手動
@@ -963,6 +1042,12 @@ function getAvailableAction(o) {
 }
 
 function getWaitingMessage(o) {
+  if (o.type === 'pelvic-repair') {
+    if (o.status === STATUS.COMPLETED) return '修理完了';
+    if (o.status === STATUS.REQUESTING) return 'フロムナウ様の修理手配待ち';
+    if (o.status === STATUS.ORDERED) return 'フロムナウ様の修理完了待ち';
+    return '—';
+  }
   if (o.status === STATUS.COMPLETED) {
     if (o.type === 'seat-replacement') return '作業完了';
     if (o.type === 'club-replacement') return '返送完了';
@@ -1010,7 +1095,10 @@ function openStatusModal(orderId, action) {
   var footer = document.getElementById('modalFooter');
 
   if (action === 'order') {
-    title.textContent = '発注済にする';
+    // シート交換は「発注＝業者への見積依頼」。見積金額・作業予定日は「修理待ちにする」で入力する
+    var isSeatOrder = order.type === 'seat-replacement';
+    var orderActionLabel = isSeatOrder ? '見積依頼済にする' : '発注済にする';
+    title.textContent = orderActionLabel;
     var isRepairLike = isRepairLikeType(order.type);
     var isEquipment = isEquipmentLikeType(order.type);
     var hasItems = isEquipment && order.equip_items && order.equip_items.length > 0;
@@ -1054,6 +1142,8 @@ function openStatusModal(orderId, action) {
     } else if (order.type === 'club-replacement') {
       // 代替ゴルフクラブは金額の概念なし（レンタル代替品のため見積不要）
       amountBlock = '';
+    } else if (isSeatOrder) {
+      amountBlock = '<div class="modal-info">業者へ見積を依頼した段階です。見積金額と作業予定日は、見積を受け取ったあと「修理待ちにする」で入力します。</div>';
     } else {
       amountBlock =
         '<div class="modal-row"><span class="modal-label">見積金額 <span class="required">*</span></span><input class="modal-input" id="modalAmount" type="text" inputmode="numeric" maxlength="11" placeholder="金額を入力"></div>';
@@ -1063,11 +1153,11 @@ function openStatusModal(orderId, action) {
       '<div class="modal-row"><span class="modal-label">発注番号</span><input class="modal-input readonly" value="' + order.id + '" readonly></div>' +
       '<hr class="modal-divider">' +
       amountBlock +
-      '<div class="modal-row"><span class="modal-label">' + dateLabel + '</span><input class="modal-input" id="modalDate" type="date"></div>' +
+      (isSeatOrder ? '' : '<div class="modal-row"><span class="modal-label">' + dateLabel + '</span><input class="modal-input" id="modalDate" type="date"></div>') +
       '<div class="modal-row"><span class="modal-label">メモ</span><textarea class="modal-textarea" id="modalMemo" placeholder="任意入力"></textarea></div>';
     footer.innerHTML =
       '<button class="btn-modal btn-modal-cancel" onclick="closeModal()">キャンセル</button>' +
-      '<button class="btn-modal btn-modal-primary" onclick="doOrder(\'' + orderId + '\')">発注済にする</button>';
+      '<button class="btn-modal btn-modal-primary" onclick="doOrder(\'' + orderId + '\')">' + orderActionLabel + '</button>';
 
     if (isEquipment) {
       setTimeout(function() {
@@ -1087,11 +1177,18 @@ function openStatusModal(orderId, action) {
                      : isRepairLikeTD ? '修理予定日'
                      : '納品予定日';
     var schedValTD = isRepairLikeTD ? (order.repair_schedule_date || '') : (order.delivery_date || '');
-    var schedRowTD = '<div class="modal-row"><span class="modal-label">' + schedLabelTD + '</span><input class="modal-input" id="modalSchedDate" type="date" value="' + schedValTD + '"></div>';
+    // シート交換は見積依頼済→修理待ちで、受け取った見積金額と作業予定日を入力する（どちらも必須）
+    var isSeatTD = order.type === 'seat-replacement';
+    var reqMarkTD = isSeatTD ? ' <span class="required">*</span>' : '';
+    var schedRowTD = '<div class="modal-row"><span class="modal-label">' + schedLabelTD + reqMarkTD + '</span><input class="modal-input" id="modalSchedDate" type="date" value="' + escapeHtml(schedValTD) + '"></div>';
+    var amountRowTD = isSeatTD
+      ? '<div class="modal-row"><span class="modal-label">見積金額 <span class="required">*</span></span><input class="modal-input" id="modalAmount" type="text" inputmode="numeric" maxlength="11" placeholder="金額を入力" value="' + (hasAmount(order.estimate_amount) ? escapeHtml(String(order.estimate_amount)) : '') + '"></div>'
+      : '';
     body.innerHTML =
       '<div class="modal-row"><span class="modal-label">発注番号</span><input class="modal-input readonly" value="' + order.id + '" readonly></div>' +
       '<div class="modal-row"><span class="modal-label">内容</span><input class="modal-input readonly" value="' + escapeHtml(order.content_label || '') + '" readonly></div>' +
       '<hr class="modal-divider">' +
+      amountRowTD +
       schedRowTD +
       '<div class="modal-row"><span class="modal-label">メモ</span><textarea class="modal-textarea" id="modalMemo" placeholder="任意入力"></textarea></div>';
     footer.innerHTML =
@@ -1182,6 +1279,25 @@ function openStatusModal(orderId, action) {
     footer.innerHTML =
       '<button class="btn-modal btn-modal-cancel" onclick="closeModal()">キャンセル</button>' +
       '<button class="btn-modal btn-modal-success" onclick="doComplete(\'' + orderId + '\')">完了にする</button>';
+
+  } else if (action === 'arrange' || action === 'pelvic-complete') {
+    // 骨盤底筋チェア修理（フロムナウ様）: 修理手配済にする＝修理予定日 / 完了にする＝修理完了日（いずれも必須）
+    var isArrange = action === 'arrange';
+    var pelvicLabel = isArrange ? '修理手配済にする' : '完了にする';
+    var pelvicDateLabel = isArrange ? '修理予定日' : '修理完了日';
+    var pelvicDateVal = isArrange ? (order.repair_schedule_date || '') : (new Date()).toISOString().slice(0, 10);
+    title.textContent = pelvicLabel;
+    body.innerHTML =
+      '<div class="modal-row"><span class="modal-label">発注番号</span><input class="modal-input readonly" value="' + escapeHtml(order.id) + '" readonly></div>' +
+      '<div class="modal-row"><span class="modal-label">店舗</span><input class="modal-input readonly" value="' + escapeHtml(order.shop_name || order.shop_code || '') + '" readonly></div>' +
+      '<div class="modal-row"><span class="modal-label">内容</span><input class="modal-input readonly" value="' + escapeHtml(order.content_label || '') + '" readonly></div>' +
+      '<hr class="modal-divider">' +
+      (isArrange ? '' : '<div class="modal-info">修理が完了し、骨盤底筋チェアが正常に使用できることを確認してから完了にしてください。</div>') +
+      '<div class="modal-row"><span class="modal-label">' + pelvicDateLabel + ' <span class="required">*</span></span><input class="modal-input" id="modalPelvicDate" type="date" value="' + escapeHtml(pelvicDateVal) + '"></div>' +
+      '<div class="modal-row"><span class="modal-label">メモ</span><textarea class="modal-textarea" id="modalMemo" placeholder="任意入力"></textarea></div>';
+    footer.innerHTML =
+      '<button class="btn-modal btn-modal-cancel" onclick="closeModal()">キャンセル</button>' +
+      '<button class="btn-modal ' + (isArrange ? 'btn-modal-primary' : 'btn-modal-success') + '" onclick="doPelvicStatus(\'' + orderId + '\', \'' + action + '\')">' + pelvicLabel + '</button>';
 
   } else if (action === 'club-complete') {
     // 代替ゴルフ: 店舗の完了報告（返送日 + 返送チェック必須。報告書未印刷の間は完了不可=サーバ側でも検証）
@@ -1286,8 +1402,8 @@ function doOrder(orderId) {
       return;
     }
     body.items = items;
-  } else if (order.type === 'club-replacement') {
-    // 代替ゴルフクラブは金額なし（見積入力不要）
+  } else if (order.type === 'club-replacement' || order.type === 'seat-replacement') {
+    // 代替ゴルフクラブは金額なし／シート交換は見積依頼の段階のため金額は入力しない
   } else {
     var pa = parseAmountInput(document.getElementById('modalAmount').value);
     var paErr = amountErrorMessage('見積金額', pa, 1);
@@ -1298,7 +1414,9 @@ function doOrder(orderId) {
     body.estimate_amount = pa.value;
   }
 
-  if (isRepairLikeType(order.type)) {
+  if (!dateInput) {
+    // シート交換（見積依頼済）は予定日を入力しない
+  } else if (isRepairLikeType(order.type)) {
     body.repair_schedule_date = dateInput.value || '';
   } else {
     body.delivery_date = dateInput.value || '';
@@ -1325,6 +1443,19 @@ function doToDelivering(orderId) {
   var memo = (document.getElementById('modalMemo') || {}).value || '';
   var schedEl = document.getElementById('modalSchedDate');
   var payload = { order_id: orderId, action: 'to-delivering', memo: memo };
+  if (order && order.type === 'seat-replacement') {
+    var sa = parseAmountInput((document.getElementById('modalAmount') || {}).value || '');
+    var saErr = amountErrorMessage('見積金額', sa, 1);
+    if (saErr) {
+      alert(saErr);
+      return;
+    }
+    if (!schedEl || !schedEl.value) {
+      alert('作業予定日を入力してください');
+      return;
+    }
+    payload.estimate_amount = sa.value;
+  }
   if (schedEl) {
     // 修理ライク→修理予定日 / それ以外(備品・部品)→納品予定日
     if (order && isRepairLikeType(order.type)) payload.repair_schedule_date = schedEl.value || '';
@@ -1342,6 +1473,34 @@ function doToDelivering(orderId) {
     })
     .catch(function(e) {
       console.error('doToDelivering failed:', e);
+      alert('通信エラーが発生しました');
+    });
+}
+
+// 骨盤底筋チェア修理（フロムナウ様）: 依頼中→修理手配済（修理予定日）／修理手配済→完了（修理完了日）
+function doPelvicStatus(orderId, action) {
+  var dateInput = document.getElementById('modalPelvicDate');
+  var memo = (document.getElementById('modalMemo') || {}).value || '';
+  var isArrange = action === 'arrange';
+  if (!dateInput || !dateInput.value) {
+    alert((isArrange ? '修理予定日' : '修理完了日') + 'を入力してください');
+    return;
+  }
+  var payload = { order_id: orderId, action: action, memo: memo };
+  if (isArrange) payload.repair_schedule_date = dateInput.value;
+  else payload.repair_completed_date = dateInput.value;
+
+  apiPost('api/orders/status.php', payload)
+    .then(function(data) {
+      if (!data.success) {
+        alert(data.error || data.message || 'エラーが発生しました');
+        return;
+      }
+      closeModal();
+      fetchOrders(function() { renderOrders(); });
+    })
+    .catch(function(e) {
+      console.error('doPelvicStatus failed:', e);
       alert('通信エラーが発生しました');
     });
 }
@@ -1519,6 +1678,11 @@ function doComplete(orderId) {
 
 // ===== Edit Response Info =====
 function canEditResponseInfo(o) {
+  // 骨盤底筋チェア修理はフロムナウ様（partner）のみ、修理手配済・完了の日付とメモを編集できる
+  if (o.type === 'pelvic-repair') {
+    return !!currentUser && currentUser.role === 'partner'
+      && (o.status === STATUS.ORDERED || o.status === STATUS.COMPLETED);
+  }
   // 代替ゴルフは金額なし・日付はステータス変更時に設定するため対応情報の編集対象外
   if (o.type === 'club-replacement') return false;
   if (o.status === STATUS.REQUESTING) return false;
@@ -1530,11 +1694,23 @@ function canEditResponseInfo(o) {
 
 function getEditableFields(o) {
   var fields = [];
+  if (o.type === 'pelvic-repair') {
+    if (!canEditResponseInfo(o)) return fields;
+    fields.push({ key: 'repair_schedule_date', label: '修理予定日', type: 'date', value: o.repair_schedule_date });
+    if (o.status === STATUS.COMPLETED) {
+      fields.push({ key: 'repair_completed_date', label: '修理完了日', type: 'date', value: o.repair_completed_date });
+    }
+    fields.push({ key: 'memo', label: 'メモ', type: 'textarea', statusIndex: findHistoryIndex(o, o.status) });
+    return fields;
+  }
   if (viewMode === 'admin') {
     if (o.status >= STATUS.ORDERED && o.status < STATUS.COMPLETED) {
       if (isRepairLikeType(o.type)) {
         var schedLabel = o.type === 'seat-replacement' ? '作業予定日' : '修理予定日';
-        fields.push({ key: 'estimate_amount', label: '見積金額', type: 'number', value: o.estimate_amount });
+        // シート交換の見積依頼済(1)は見積前のため見積金額を編集しない（「修理待ちにする」で入力）
+        if (!(o.type === 'seat-replacement' && o.status === STATUS.ORDERED)) {
+          fields.push({ key: 'estimate_amount', label: '見積金額', type: 'number', value: o.estimate_amount });
+        }
         fields.push({ key: 'repair_schedule_date', label: schedLabel, type: 'date', value: o.repair_schedule_date });
       } else if (isEquipmentLikeType(o.type)) {
         // 備品は明細ごとに単価編集。estimate_amount は自動再計算なので入力欄なし
@@ -1875,6 +2051,8 @@ function bulkStatusChange() {
   // チェックされた発注のステータス分布を集計
   var byStatus = {};
   checked.forEach(function(o) {
+    // 骨盤底筋チェア修理はフロムナウ様が個別に更新するため一括変更の対象外（API 側でもスキップ）
+    if (o.type === 'pelvic-repair') return;
     var key = o.status;
     if (!byStatus[key]) byStatus[key] = [];
     byStatus[key].push(o);
@@ -1883,10 +2061,11 @@ function bulkStatusChange() {
   // 一括変更可能なアクションを提示
   var actions = [];
   if (byStatus[STATUS.REQUESTING] && viewMode === 'admin') {
-    actions.push({ status: STATUS.REQUESTING, action: 'order', label: '依頼中 → 発注済', count: byStatus[STATUS.REQUESTING].length });
+    actions.push({ status: STATUS.REQUESTING, action: 'order', label: '依頼中 → 発注済/見積依頼済', count: byStatus[STATUS.REQUESTING].length });
   }
   if (byStatus[STATUS.ORDERED] && viewMode === 'admin') {
-    actions.push({ status: STATUS.ORDERED, action: 'to-delivering', label: '発注済 → 配達中/修理待ち', count: byStatus[STATUS.ORDERED].length });
+    // シート交換で見積金額が未入力のものは「修理待ちにする」で個別に入力する（API 側でスキップ）
+    actions.push({ status: STATUS.ORDERED, action: 'to-delivering', label: '発注済/見積依頼済 → 配達中/修理待ち', count: byStatus[STATUS.ORDERED].length });
   }
   if (byStatus[STATUS.DELIVERED] && viewMode === 'admin') {
     actions.push({ status: STATUS.DELIVERED, action: 'complete', label: '納品済/修理済 → 完了', count: byStatus[STATUS.DELIVERED].length });
@@ -1941,6 +2120,7 @@ function doBulkStatusChange() {
   var checked = getCheckedOrders();
   var targetIds = [];
   checked.forEach(function(o) {
+    if (o.type === 'pelvic-repair') return;
     if (o.status !== actionDef.status) return;
     targetIds.push(o.id);
   });
@@ -1979,7 +2159,8 @@ function bootOrderList(user) {
   if (currentUser) return; // 二重起動防止
   currentUser = user;
   // admin/system/zone/area は admin ビュー（複数店舗横断）。shop は store ビュー（自店のみ）
-  var managerRoles = ['admin', 'system', 'zone', 'area'];
+  // 修理パートナー（partner/partner_view）も全店横断の admin ビュー（骨盤底筋チェア修理のみ・サーバ側で固定）
+  var managerRoles = ['admin', 'system', 'zone', 'area', 'partner', 'partner_view'];
   viewMode = managerRoles.indexOf(currentUser.role) !== -1 ? 'admin' : 'store';
   // ステータス操作・一括変更は admin/system のみ可能。zone/area は閲覧専用。
   window.__canOperate = (currentUser.role === 'admin' || currentUser.role === 'system');
@@ -2663,7 +2844,7 @@ function renderDraftMails() {
     cardsHtml +=       (e.kind === 'repair' ? 'この修理を発注済にする'
                          : e.kind === 'repair-merged' ? 'この修理（' + e.order_ids.length + '件）を発注済にする'
                          : e.kind === 'parts' ? 'この部品発注を発注済にする'
-                         : e.kind === 'seat' ? 'このシート交換を発注済にする'
+                         : e.kind === 'seat' ? 'このシート交換を見積依頼済にする'
                          : e.kind === 'club' ? 'この依頼分を発注済にする'
                          : '対象の発注（' + e.order_ids.length + '件）を発注済にする') + '</button>';
     cardsHtml +=   '</div>';
@@ -2727,7 +2908,9 @@ function markSupplierOrdered(i) {
   if (!entry) return;
 
   var name = entry.kind === 'repair' ? (entry.data.equipment_name || 'この修理') : entry.label;
-  var msg = '【' + name + '】に紐付く ' + entry.order_ids.length + ' 件の発注を「発注済」に変更します。\n' +
+  // シート交換は「発注＝業者への見積依頼」のため見積依頼済と呼ぶ
+  var doneLabel = entry.kind === 'seat' ? '見積依頼済' : '発注済';
+  var msg = '【' + name + '】に紐付く ' + entry.order_ids.length + ' 件の発注を「' + doneLabel + '」に変更します。\n' +
             'よろしいですか？';
   // 備品は1発注に複数仕入先の商品が混在しうる（ステータスは発注単位）。
   // 他の仕入先カードと発注を共有している場合は、そちらも対象から外れる旨を注意する
@@ -2742,7 +2925,7 @@ function markSupplierOrdered(i) {
   }
   if (!confirm(msg)) return;
 
-  if (typeof window.showLoading === 'function') window.showLoading('発注済に更新中…');
+  if (typeof window.showLoading === 'function') window.showLoading(doneLabel + 'に更新中…');
 
   apiPost('api/orders/bulk-status.php', {
     order_ids: entry.order_ids,
@@ -2756,7 +2939,7 @@ function markSupplierOrdered(i) {
       }
       var processed = (res.processed || []).length;
       var skipped   = (res.skipped || []).length;
-      alert('発注済に更新しました（' + processed + ' 件 / スキップ: ' + skipped + ' 件）');
+      alert(doneLabel + 'に更新しました（' + processed + ' 件 / スキップ: ' + skipped + ' 件）');
 
       // このタブを閉じてリストから除外
       (draftMailsState.entries || []).splice(i, 1);

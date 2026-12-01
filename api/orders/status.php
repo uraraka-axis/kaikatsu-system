@@ -27,7 +27,9 @@ if ($orderId === '') {
     jsonError('発注番号が指定されていません');
 }
 
-$validActions = ['order', 'to-delivering', 'repair-done', 'delivery-done', 'complete'];
+// arrange / pelvic-complete は骨盤底筋チェア修理（type=pelvic-repair）専用。
+// 依頼中(0) → 修理手配済(1) → 完了(4) の3段階で、フロムナウ様（role=partner）だけが更新する。
+$validActions = ['order', 'to-delivering', 'repair-done', 'delivery-done', 'complete', 'arrange', 'pelvic-complete'];
 if (!in_array($action, $validActions, true)) {
     jsonError('不正なアクションです');
 }
@@ -43,6 +45,12 @@ if ($order['cancelled_at'] !== null) {
 
 $currentStatus = (int)$order['status'];
 $orderType     = $order['type'];
+
+// 骨盤底筋チェア修理は専用アクションのみ。他種別では専用アクションを使えない
+$isPelvicAction = in_array($action, ['arrange', 'pelvic-complete'], true);
+if (($orderType === 'pelvic-repair') !== $isPelvicAction) {
+    jsonError('この発注では実行できない操作です');
+}
 
 // --- アクション別バリデーション＆権限チェック ---
 $newStatus   = null;
@@ -67,6 +75,9 @@ switch ($action) {
         // 発注済後の明細編集と同じ粒度を発注確定時にも提供する）。
         if ($orderType === 'club-replacement') {
             // 代替ゴルフクラブは金額の概念なし（レンタル代替品のため見積不要・予算計上なし）
+        } elseif ($orderType === 'seat-replacement') {
+            // シート交換の 0→1 は「見積依頼済」（業者へ見積を依頼した段階）のため金額は入力しない。
+            // 見積金額は 1→2（修理待ちにする）で入力する（2026-12 変更）
         } elseif (isEquipmentLikeType($orderType) && isset($input['items']) && is_array($input['items'])) {
             $orderItems = [];
             foreach ($input['items'] as $item) {
@@ -112,9 +123,53 @@ switch ($action) {
             jsonError('権限がありません', 403);
         }
         if ($currentStatus !== 1) {
-            jsonError('発注済の発注のみ変更できます');
+            jsonError(($orderType === 'seat-replacement' ? '見積依頼済' : '発注済') . 'の発注のみ変更できます');
         }
         $newStatus = 2;
+
+        // シート交換: 見積依頼済→修理待ち で見積金額と作業予定日を入力する（必須）
+        if ($orderType === 'seat-replacement') {
+            $estimateAmount = $input['estimate_amount'] ?? null;
+            if ($estimateAmount === null || $estimateAmount === '') {
+                jsonError('見積金額は必須です');
+            }
+            $estimateAmount = validateAmountInput($estimateAmount, '見積金額', 1);
+            $updateCols[] = 'estimate_amount = :estimate_amount';
+            $updateVals[':estimate_amount'] = $estimateAmount;
+
+            $repairScheduleDate = $input['repair_schedule_date'] ?? null;
+            if ($repairScheduleDate === null || $repairScheduleDate === '') {
+                jsonError('作業予定日は必須です');
+            }
+        }
+        break;
+
+    case 'arrange':
+        // 骨盤底筋チェア修理 0→1（修理手配済）: フロムナウ様のみ・修理予定日は必須
+        if ($user['role'] !== 'partner') {
+            jsonError('権限がありません', 403);
+        }
+        if ($currentStatus !== 0) {
+            jsonError('依頼中の修理依頼のみ修理手配済にできます');
+        }
+        if (!isValidDateString($input['repair_schedule_date'] ?? null)) {
+            jsonError('修理予定日を入力してください');
+        }
+        $newStatus = 1;
+        break;
+
+    case 'pelvic-complete':
+        // 骨盤底筋チェア修理 1→4（完了）: フロムナウ様のみ・修理完了日は必須
+        if ($user['role'] !== 'partner') {
+            jsonError('権限がありません', 403);
+        }
+        if ($currentStatus !== 1) {
+            jsonError('修理手配済の修理依頼のみ完了にできます');
+        }
+        if (!isValidDateString($input['repair_completed_date'] ?? null)) {
+            jsonError('修理完了日を入力してください');
+        }
+        $newStatus = 4;
         break;
 
     case 'repair-done':
@@ -358,6 +413,19 @@ try {
                 [':rcd' => $input['repair_completed_date'], ':oid' => $orderId]
             );
         }
+    }
+
+    // 2a. 骨盤底筋チェア修理: 修理予定日／修理完了日を詳細テーブルに記録（金額・予算は持たない）
+    if ($action === 'arrange') {
+        execute(
+            'UPDATE order_pelvic_repair_details SET repair_schedule_date = :rsd WHERE order_id = :oid',
+            [':rsd' => $input['repair_schedule_date'], ':oid' => $orderId]
+        );
+    } elseif ($action === 'pelvic-complete') {
+        execute(
+            'UPDATE order_pelvic_repair_details SET repair_completed_date = :rcd WHERE order_id = :oid',
+            [':rcd' => $input['repair_completed_date'], ':oid' => $orderId]
+        );
     }
 
     // 2b. 代替ゴルフクラブ: 完了報告で返送日を詳細テーブルに記録

@@ -158,6 +158,8 @@ function generateOrderNumber(string $type, string $shopCode, ?string $date = nul
         'club-replacement' => ORDER_PREFIX_CLUB_REPLACEMENT,
         'chair-equipment'  => ORDER_PREFIX_CHAIR_EQUIPMENT,
         'chair-repair'     => ORDER_PREFIX_CHAIR_REPAIR,
+        // 骨盤底筋チェア修理依頼（2026-12 追加）。各環境の config.php 改修を不要にするため未定義時は 'PCR'
+        'pelvic-repair'    => defined('ORDER_PREFIX_PELVIC_REPAIR') ? ORDER_PREFIX_PELVIC_REPAIR : 'PCR',
     ];
     $prefix = $prefixMap[$type] ?? throw new InvalidArgumentException("不正な発注種別: {$type}");
 
@@ -223,6 +225,28 @@ function getRepairLikeDetailTable(string $type): ?string
         'chair-repair'     => 'order_chair_repair_details',
         default            => null,
     };
+}
+
+/**
+ * 'YYYY-MM-DD' 形式の実在する日付か判定する。
+ */
+function isValidDateString(mixed $value): bool
+{
+    if (!is_string($value) || !preg_match('/\A(\d{4})-(\d{2})-(\d{2})\z/', $value, $m)) {
+        return false;
+    }
+    return checkdate((int)$m[2], (int)$m[3], (int)$m[1]);
+}
+
+/**
+ * 修理パートナー（外部業者）ロールの判定。
+ * partner      = フロムナウ様（骨盤底筋チェア修理のステータス更新ができる）
+ * partner_view = NTJ様など（骨盤底筋チェア修理の閲覧のみ）
+ * どちらも骨盤底筋チェア修理（type=pelvic-repair）だけを全店分参照できる。
+ */
+function isPartnerRole(?string $role): bool
+{
+    return $role === 'partner' || $role === 'partner_view';
 }
 
 /**

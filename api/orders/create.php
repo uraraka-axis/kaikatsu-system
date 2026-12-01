@@ -28,6 +28,12 @@
  *   applicant(申請者), serial_no(製造番号), issue, unavail_dates(JSON), unavail_days(JSON),
  *   photos[](故障箇所・最大3枚), serial_photo(シリアルナンバー・必須1枚)
  *   ※ category は "fitness" 固定・フィットネス取扱店のみ
+ *
+ * 骨盤底筋チェア修理(pelvic-repair)追加パラメータ（2026-12 追加）:
+ *   confirmed(「トラブルの症状と確認事項」確認済み=1・必須), serial_no(半角英数字とハイフン),
+ *   issue, unavail_dates(JSON), unavail_days(JSON), photos[](故障箇所・最大3枚・任意), serial_photo(シリアルナンバー・必須1枚)
+ *   ※ category は "fitness" 固定・フィットネス取扱店のみ。金額・予算は持たない
+ *   ※ 登録時は商品部に加えてフロムナウ様（仕入先マスタ）へも通知する
  */
 
 require_once __DIR__ . '/../../includes/auth.php';
@@ -58,12 +64,12 @@ $type = $_POST['type'] ?? '';
 $category = $_POST['category'] ?? '';
 
 // --- バリデーション ---
-if (!in_array($type, ['repair', 'equipment', 'parts', 'seat-replacement', 'chair-equipment', 'club-replacement', 'chair-repair'], true)) {
+if (!in_array($type, ['repair', 'equipment', 'parts', 'seat-replacement', 'chair-equipment', 'club-replacement', 'chair-repair', 'pelvic-repair'], true)) {
     jsonError('不正な発注種別です');
 }
 
 // シート交換・チェア備品・チェア修理はカテゴリを fitness に強制（フロントからの値を信用しない）
-if (in_array($type, ['seat-replacement', 'chair-equipment', 'chair-repair'], true)) {
+if (in_array($type, ['seat-replacement', 'chair-equipment', 'chair-repair', 'pelvic-repair'], true)) {
     $category = 'fitness';
 }
 // 代替ゴルフクラブはカテゴリを golf に強制
@@ -72,7 +78,7 @@ if ($type === 'club-replacement') {
 }
 
 // チェア備品・代替ゴルフ・チェア修理は対象カテゴリを取り扱う店舗のみ発注可（フロントの出し分けを信用しない）
-if (in_array($type, ['chair-equipment', 'club-replacement', 'chair-repair'], true)) {
+if (in_array($type, ['chair-equipment', 'club-replacement', 'chair-repair', 'pelvic-repair'], true)) {
     $catCheck = getOne(
         'SELECT 1 FROM shop_categories WHERE shop_code = :sc AND category_code = :cc',
         [':sc' => $shopCode, ':cc' => $category]
@@ -89,7 +95,7 @@ if (!$cat) {
 }
 
 // 修理・チェア修理はシリアルナンバー写真が必須（添付漏れ防止。フロントの制御を信用しない）
-if (in_array($type, ['repair', 'chair-repair'], true) && !isValidSerialPhotoUpload()) {
+if (in_array($type, ['repair', 'chair-repair', 'pelvic-repair'], true) && !isValidSerialPhotoUpload()) {
     // 添付はあるが形式・サイズで弾かれた場合は、その旨を伝える（webp 等で「添付してください」は紛らわしい）
     $attached = ($_FILES['serial_photo']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
     jsonError($attached
@@ -153,15 +159,18 @@ try {
         case 'chair-repair':
             createChairRepairDetail($orderId);
             break;
+        case 'pelvic-repair':
+            createPelvicRepairDetail($orderId);
+            break;
     }
 
-    // --- 写真アップロード（修理・部品・シート交換・チェア修理） ---
-    if (in_array($type, ['repair', 'parts', 'seat-replacement', 'chair-repair'], true) && !empty($_FILES['photos'])) {
+    // --- 写真アップロード（修理・部品・シート交換・チェア修理・骨盤底筋チェア修理） ---
+    if (in_array($type, ['repair', 'parts', 'seat-replacement', 'chair-repair', 'pelvic-repair'], true) && !empty($_FILES['photos'])) {
         uploadPhotos($orderId);
     }
 
-    // --- シリアルナンバー写真（修理・チェア修理・必須1枚） ---
-    if (in_array($type, ['repair', 'chair-repair'], true)) {
+    // --- シリアルナンバー写真（修理・チェア修理・骨盤底筋チェア修理・必須1枚） ---
+    if (in_array($type, ['repair', 'chair-repair', 'pelvic-repair'], true)) {
         uploadSerialPhoto($orderId);
     }
 
@@ -176,6 +185,9 @@ try {
         'message'  => '発注を登録しました',
     ]);
     notifyProductDeptNewOrder($orderId, $type, $shopCode, $category, $user);
+    if ($type === 'pelvic-repair') {
+        notifyPelvicRepairPartner($orderId, $shopCode, $user);
+    }
 
     // 備品発注のみ: 仮計上（確定実績＋未納品見込み）が四半期予算を新たに跨いだ場合、
     // ゾーン/エリアマネージャーへ【予算超過見込み】メールを送る。
@@ -536,6 +548,123 @@ function createChairRepairDetail(string $orderId): void
 }
 
 // ========================================
+// 骨盤底筋チェア修理依頼の詳細登録（2026-12 追加）
+// ========================================
+// 機材は「骨盤底筋チェア」固定。修理の手配・完了はフロムナウ様がシステム上で更新する。
+// 対応不可日時/曜日は order_repair_unavail_* テーブルを流用（order_id 参照のため type 非依存）。
+function createPelvicRepairDetail(string $orderId): void
+{
+    $confirmed = ($_POST['confirmed'] ?? '') === '1';
+    $serialNo  = trim($_POST['serial_no'] ?? '');
+    $issue     = trim($_POST['issue'] ?? '');
+
+    if (!$confirmed) {
+        throw new InvalidArgumentException('「トラブルの症状と確認事項」の確認にチェックを入れてください');
+    }
+    if ($serialNo === '' || $issue === '') {
+        throw new InvalidArgumentException('不具合内容とシリアルナンバーは必須です');
+    }
+    if (strlen($serialNo) > 50 || !preg_match('/\A[A-Za-z0-9-]+\z/', $serialNo)) {
+        throw new InvalidArgumentException('シリアルナンバーは半角英数字とハイフン（-）50文字以内で入力してください');
+    }
+    if (mb_strlen($issue) > 1000) {
+        throw new InvalidArgumentException('不具合内容は1000文字以内で入力してください');
+    }
+
+    execute(
+        'INSERT INTO order_pelvic_repair_details (order_id, serial_no, issue, confirmed)
+         VALUES (:order_id, :serial_no, :issue, 1)',
+        [
+            ':order_id'  => $orderId,
+            ':serial_no' => $serialNo,
+            ':issue'     => $issue,
+        ]
+    );
+
+    // 対応不可日時（修理と同じテーブル・同じ形式）
+    $unavailDates = json_decode($_POST['unavail_dates'] ?? '[]', true);
+    if (is_array($unavailDates)) {
+        foreach ($unavailDates as $ud) {
+            if (empty($ud['date'])) continue;
+            $isAllDay = !empty($ud['isAllDay']) ? 1 : 0;
+            execute(
+                'INSERT INTO order_repair_unavail_dates (order_id, date, is_all_day, time_start, time_end)
+                 VALUES (:order_id, :date, :is_all_day, :time_start, :time_end)',
+                [
+                    ':order_id'   => $orderId,
+                    ':date'       => $ud['date'],
+                    ':is_all_day' => $isAllDay,
+                    ':time_start' => $isAllDay ? null : ($ud['timeStart'] ?? null),
+                    ':time_end'   => $isAllDay ? null : ($ud['timeEnd'] ?? null),
+                ]
+            );
+        }
+    }
+
+    // 対応不可曜日
+    $unavailDays = json_decode($_POST['unavail_days'] ?? '[]', true);
+    if (is_array($unavailDays)) {
+        foreach ($unavailDays as $day) {
+            if (empty($day)) continue;
+            execute(
+                'INSERT INTO order_repair_unavail_days (order_id, day_of_week)
+                 VALUES (:order_id, :day)',
+                [':order_id' => $orderId, ':day' => $day]
+            );
+        }
+    }
+}
+
+/**
+ * 骨盤底筋チェア修理依頼の登録をフロムナウ様へ通知する。
+ * 宛先は仕入先マスタで名称に「フロムナウ」を含む有効な仕入先のメールアドレス。
+ * 見つからない・未設定の場合はログに残すだけ（商品部宛の通知は別途送信済み）。
+ */
+function notifyPelvicRepairPartner(string $orderId, string $shopCode, array $user): void
+{
+    $supplier = getOne(
+        "SELECT name, email FROM suppliers
+          WHERE is_active = 1 AND name LIKE :name AND email IS NOT NULL AND email <> ''
+          ORDER BY sort_order, id LIMIT 1",
+        [':name' => '%フロムナウ%']
+    );
+    if ($supplier === null) {
+        error_log('pelvic-repair notify: supplier "フロムナウ" with email is not found');
+        return;
+    }
+
+    $shop = getOne('SELECT name, phone, postal_code, address FROM shops WHERE code = :c', [':c' => $shopCode]);
+    $shopName = $shop['name'] ?? $shopCode;
+    $d = getOne('SELECT serial_no, issue FROM order_pelvic_repair_details WHERE order_id = :id', [':id' => $orderId]);
+
+    $body  = "{$supplier['name']} ご担当者様\n\n";
+    $body .= "{$shopName}から骨盤底筋チェアの修理依頼が登録されました。\n";
+    $body .= "OrderTree の発注一覧から内容をご確認のうえ、修理の手配をお願いいたします。\n\n";
+    $body .= "■ 発注番号: {$orderId}\n";
+    $body .= "■ 店舗:     {$shopName} ({$shopCode})\n";
+    if (($shop['phone'] ?? '') !== '') {
+        $body .= "■ 電話番号: {$shop['phone']}\n";
+    }
+    if (($shop['address'] ?? '') !== '') {
+        $postal = ($shop['postal_code'] ?? '') !== '' ? '〒' . $shop['postal_code'] . ' ' : '';
+        $body .= "■ 住所:     {$postal}{$shop['address']}\n";
+    }
+    $body .= "■ 登録者:   {$user['name']}\n";
+    $body .= "■ 登録日時: " . date('Y-m-d H:i:s') . "\n";
+    if ($d) {
+        $body .= "\n--- 詳細 ---\n対象機材: 骨盤底筋チェア\nシリアルナンバー: {$d['serial_no']}\n不具合内容: {$d['issue']}\n";
+    }
+    $body .= "\n対応不可日時・写真は OrderTree の発注詳細でご確認いただけます。\n";
+
+    sendMail(
+        [$supplier['email']],
+        "【骨盤底筋チェア修理依頼】{$shopName} ({$orderId})",
+        $body,
+        ['html' => false]
+    );
+}
+
+// ========================================
 // 商品部への発注通知メール
 // ========================================
 /**
@@ -568,6 +697,7 @@ function notifyProductDeptNewOrder(string $orderId, string $type, string $shopCo
         'seat-replacement' => 'シート交換',
         'club-replacement' => '代替ゴルフクラブ発送依頼',
         'chair-repair'     => 'マッサージチェア修理依頼',
+        'pelvic-repair'    => '骨盤底筋チェア修理依頼',
         default            => $type,
     };
 
@@ -622,6 +752,12 @@ function notifyProductDeptNewOrder(string $orderId, string $type, string $shopCo
             $cr = getOne('SELECT serial_no, applicant, issue FROM order_chair_repair_details WHERE order_id = :id', [':id' => $orderId]);
             if ($cr) {
                 $detail = "対象機材: マッサージチェア\n製造番号: {$cr['serial_no']}\n申請者: {$cr['applicant']}\n不具合内容: {$cr['issue']}";
+            }
+            break;
+        case 'pelvic-repair':
+            $pr = getOne('SELECT serial_no, issue FROM order_pelvic_repair_details WHERE order_id = :id', [':id' => $orderId]);
+            if ($pr) {
+                $detail = "対象機材: 骨盤底筋チェア\nシリアルナンバー: {$pr['serial_no']}\n不具合内容: {$pr['issue']}\n（修理の手配・完了はフロムナウ様が OrderTree 上で更新します）";
             }
             break;
     }

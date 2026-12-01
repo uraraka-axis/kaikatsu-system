@@ -85,7 +85,18 @@ try {
             continue;
         }
 
+        // 骨盤底筋チェア修理はフロムナウ様が個別に更新するため一括変更の対象外
+        if ($orderType === 'pelvic-repair') {
+            $skipped[] = $orderId;
+            continue;
+        }
+
         // to-delivering は全種別対応（備品も商品部の手動運用に変更）
+        // シート交換は「見積依頼済→修理待ち」で見積金額を入力するため、未入力のものは個別操作が必要
+        if ($action === 'to-delivering' && $orderType === 'seat-replacement' && $order['estimate_amount'] === null) {
+            $skipped[] = $orderId;
+            continue;
+        }
 
         $updateCols = ['status = :new_status'];
         $updateVals = [':new_status' => $newStatus, ':order_id' => $orderId];
