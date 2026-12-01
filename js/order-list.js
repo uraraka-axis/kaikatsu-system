@@ -714,7 +714,7 @@ function renderDetailContent(o) {
     if (pUnavailDates.length || pUnavailDays.length) {
       html += '<div class="detail-grid">';
       if (pUnavailDates.length) {
-        html += '<div><div class="detail-label">対応不可日時</div><div class="detail-value">' + pUnavailDates.join('、') + '</div></div>';
+        html += '<div><div class="detail-label">対応不可日時</div><div class="detail-value">' + pUnavailDates.join('<br>') + '</div></div>';
       }
       if (pUnavailDays.length) {
         html += '<div><div class="detail-label">対応不可曜日</div><div class="detail-value">' + pUnavailDays.join('、') + '</div></div>';
@@ -754,7 +754,7 @@ function renderDetailContent(o) {
     if (unavailDates.length || unavailDays.length) {
       html += '<div class="detail-grid">';
       if (unavailDates.length) {
-        html += '<div><div class="detail-label">対応不可日時</div><div class="detail-value">' + unavailDates.join('、') + '</div></div>';
+        html += '<div><div class="detail-label">対応不可日時</div><div class="detail-value">' + unavailDates.join('<br>') + '</div></div>';
       }
       if (unavailDays.length) {
         html += '<div><div class="detail-label">対応不可曜日</div><div class="detail-value">' + unavailDays.join('、') + '</div></div>';

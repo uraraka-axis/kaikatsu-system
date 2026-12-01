@@ -81,6 +81,25 @@ function addSlot() {
     slot.timeEnd = eh + ':' + em;
   }
 
+  // 重複チェック（検証20261201 No.2）: 同じ日付・同じ時間帯は追加しない。
+  // 同じ日が「終日」で登録済みなら、その日の時間帯指定も追加しない（終日に含まれるため）。
+  var dup = unavailableSlots.some(function(s) {
+    if (s.date !== slot.date) return false;
+    if (s.isAllDay) return true;
+    return !slot.isAllDay && s.timeStart === slot.timeStart && s.timeEnd === slot.timeEnd;
+  });
+  if (dup) {
+    var dp = slot.date.split('-');
+    showNotify('warning', 'すでに登録済みです',
+      dp[0] + '/' + dp[1] + '/' + dp[2] + '（' + (slot.isAllDay ? '終日' : slot.timeStart + '〜' + slot.timeEnd) + '）は登録済みのため追加しませんでした。');
+    resetSlotForm();
+    return;
+  }
+  // 終日を追加する場合、同じ日の時間帯指定は終日に含まれるので置き換える
+  if (slot.isAllDay) {
+    unavailableSlots = unavailableSlots.filter(function(s) { return s.date !== slot.date; });
+  }
+
   unavailableSlots.push(slot);
   unavailableSlots.sort(function(a, b) { return a.date.localeCompare(b.date); });
   renderSlots();
@@ -421,9 +440,8 @@ function submitForm() {
 }
 
 function resetForm() {
-  document.getElementById('confirmChecked').checked = false;
-  document.getElementById('pelvicGateGo').disabled = true;
-  openPelvicGate();
+  // 送信後は確認事項ポップアップを出し直さない（検証20261201 No.1）。
+  // 確認済みの状態はそのまま残し、続けて依頼するときは上部の「確認事項をもう一度見る」から再表示できる。
   document.getElementById('serialNo').value = '';
   document.getElementById('issueDescription').value = '';
   unavailableSlots = [];

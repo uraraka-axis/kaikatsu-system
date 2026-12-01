@@ -36,7 +36,11 @@ var ORDER_TYPE_LABELS = {
   repair: '修理',
   equipment: '備品',
   parts: '部品',
-  'seat-replacement': 'シート交換'
+  'seat-replacement': 'シート交換',
+  'chair-equipment': 'チェア備品',
+  'club-replacement': '代替ゴルフ',
+  'chair-repair': 'チェア修理',
+  'pelvic-repair': '骨盤修理'
 };
 function fmtYen(v) {
   if (v === null || v === undefined || v === '') return '—';

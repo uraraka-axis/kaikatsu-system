@@ -7,7 +7,7 @@
  * orders.cancelled_at IS NOT NULL の行を取消日時の新しい順に返す。
  *
  * GET /api/system/order-cancel-log.php
- *   ?type=repair|equipment|parts|seat-replacement
+ *   ?type=repair|equipment|parts|seat-replacement|chair-equipment|club-replacement|chair-repair|pelvic-repair
  *   &shop_code=<店舗コード>
  *   &date_from=YYYY-MM-DD   (取消日 下限)
  *   &date_to=YYYY-MM-DD     (取消日 上限)
@@ -35,7 +35,7 @@ if ($limit < 1)   $limit = 50;
 if ($limit > 200) $limit = 200;
 
 // バリデーション
-$validTypes = ['repair', 'equipment', 'parts', 'seat-replacement', 'chair-equipment', 'club-replacement'];
+$validTypes = ['repair', 'equipment', 'parts', 'seat-replacement', 'chair-equipment', 'club-replacement', 'chair-repair', 'pelvic-repair'];
 if ($type !== '' && !in_array($type, $validTypes, true)) {
     jsonError('不正な種別指定です');
 }
