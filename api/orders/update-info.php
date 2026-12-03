@@ -100,6 +100,15 @@ if ($orderType === 'pelvic-repair') {
 if ($orderType === 'seat-replacement' && $currentStatus === 1 && isset($input['estimate_amount'])) {
     jsonError('見積依頼済の段階では見積金額は入力できません。「修理待ちにする」で入力してください');
 }
+// 同じく作業予定日も「修理待ちにする」で入力する（検証20261201 シート交換 No.1/No.2）
+if ($orderType === 'seat-replacement' && $currentStatus === 1
+    && isset($input['repair_schedule_date']) && $input['repair_schedule_date'] !== '') {
+    jsonError('見積依頼済の段階では作業予定日は入力できません。「修理待ちにする」で入力してください');
+}
+// 修理系の最終金額は「完了にする」で確定する。完了前の対応情報編集では受け付けない（同 No.3/No.4）
+if (isRepairLikeType($orderType) && $currentStatus !== 4 && isset($input['final_amount'])) {
+    jsonError('最終金額は「完了にする」で入力してください');
+}
 
 // --- 権限チェック ---
 if (in_array($user['role'], ['admin', 'system'], true)) {

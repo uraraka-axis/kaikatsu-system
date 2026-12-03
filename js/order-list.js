@@ -1707,11 +1707,12 @@ function getEditableFields(o) {
     if (o.status >= STATUS.ORDERED && o.status < STATUS.COMPLETED) {
       if (isRepairLikeType(o.type)) {
         var schedLabel = o.type === 'seat-replacement' ? '作業予定日' : '修理予定日';
-        // シート交換の見積依頼済(1)は見積前のため見積金額を編集しない（「修理待ちにする」で入力）
+        // シート交換の見積依頼済(1)は見積前のため、見積金額・作業予定日とも編集しない（「修理待ちにする」で入力）。
+        // 編集できるのはメモのみ（検証20261201 シート交換 No.1/No.2）
         if (!(o.type === 'seat-replacement' && o.status === STATUS.ORDERED)) {
           fields.push({ key: 'estimate_amount', label: '見積金額', type: 'number', value: o.estimate_amount });
+          fields.push({ key: 'repair_schedule_date', label: schedLabel, type: 'date', value: o.repair_schedule_date });
         }
-        fields.push({ key: 'repair_schedule_date', label: schedLabel, type: 'date', value: o.repair_schedule_date });
       } else if (isEquipmentLikeType(o.type)) {
         // 備品は明細ごとに単価編集。estimate_amount は自動再計算なので入力欄なし
         fields.push({ key: 'equip_items', label: '明細単価', type: 'items', value: o.equip_items || [] });
@@ -1720,7 +1721,11 @@ function getEditableFields(o) {
         fields.push({ key: 'estimate_amount', label: '見積金額', type: 'number', value: o.estimate_amount });
         fields.push({ key: 'delivery_date', label: '納品予定日', type: 'date', value: o.delivery_date });
       }
-      fields.push({ key: 'final_amount', label: '最終金額', type: 'number', value: o.final_amount });
+      // 修理系（修理／シート交換／チェア修理）の最終金額は「完了にする」で確定するため、完了前は編集しない
+      // （検証20261201 シート交換 No.3/No.4）。備品・部品は従来どおり。
+      if (!isRepairLikeType(o.type)) {
+        fields.push({ key: 'final_amount', label: '最終金額', type: 'number', value: o.final_amount });
+      }
       fields.push({ key: 'memo', label: 'メモ', type: 'textarea', statusIndex: findHistoryIndex(o, o.status) });
     } else if (o.status === STATUS.COMPLETED) {
       if (isEquipmentLikeType(o.type)) {
