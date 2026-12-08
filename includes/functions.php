@@ -55,6 +55,9 @@ const AMOUNT_MAX = 99999999;
 /** メール下書きの「発注済にする」で履歴に自動付与されるメモの接頭辞（js/order-list.js markSupplierOrdered と同一。店舗側には非表示） */
 const DRAFT_MAIL_AUTO_MEMO_PREFIX = 'メール下書きから発注';
 
+/** 骨盤底筋チェア修理の対応情報を修正したときに履歴へ追加する行のメモ接頭辞（js/order-list.js PELVIC_FIX_PREFIX と同一） */
+const PELVIC_FIX_MEMO_PREFIX = '【修正】';
+
 /**
  * 金額入力の検証。整数または数字のみの文字列だけを受け付け、範囲外・不正値は 400 で終了する。
  * （(int) キャストは「123abc」を 123 に、JSON の巨大数は float になり DB で桁あふれするため）

@@ -47,25 +47,57 @@ $currentStatus = (int)$order['status'];
 $orderType     = $order['type'];
 
 // --- 骨盤底筋チェア修理: フロムナウ様（partner）だけが日付とメモを編集できる（金額なし） ---
+// 修理手配済(1): 修理予定日・メモ／完了(4): 修理完了日・メモ（完了後は修理予定日を変更しない・2026-12-03）
+// 変更があればステータス履歴に「【修正】…」の行を追加して記録する（status は変えない。取消イベントと同じ方式）
 if ($orderType === 'pelvic-repair') {
     if ($user['role'] !== 'partner') {
         jsonError('骨盤底筋チェア修理はフロムナウ様のみ編集できます', 403);
     }
+    if (!in_array($currentStatus, [1, 4], true)) {
+        jsonError('修理手配済・完了の修理依頼のみ編集できます');
+    }
+    $cur = getOne(
+        'SELECT repair_schedule_date, repair_completed_date FROM order_pelvic_repair_details WHERE order_id = :oid',
+        [':oid' => $orderId]
+    ) ?? ['repair_schedule_date' => null, 'repair_completed_date' => null];
+    // メモの編集対象 = 修正記録以外の最新の履歴行
+    $memoRow = getOne(
+        "SELECT id, memo FROM order_status_history
+          WHERE order_id = :oid AND (memo IS NULL OR memo NOT LIKE :fix)
+          ORDER BY id DESC LIMIT 1",
+        [':oid' => $orderId, ':fix' => PELVIC_FIX_MEMO_PREFIX . '%']
+    );
+
     $pelvicUpdate = [];
     $pelvicVals   = [':oid' => $orderId];
+    $changes      = [];
     if (array_key_exists('repair_schedule_date', $input)) {
-        if (!in_array($currentStatus, [1, 4], true) || !isValidDateString($input['repair_schedule_date'])) {
-            jsonError('修理予定日は修理手配済以降に日付で入力してください');
+        if ($currentStatus !== 1) {
+            jsonError('完了後は修理予定日を変更できません');
         }
-        $pelvicUpdate[] = 'repair_schedule_date = :rsd';
-        $pelvicVals[':rsd'] = $input['repair_schedule_date'];
+        if (!isValidDateString($input['repair_schedule_date'])) {
+            jsonError('修理予定日を日付で入力してください');
+        }
+        if ((string)$cur['repair_schedule_date'] !== $input['repair_schedule_date']) {
+            $pelvicUpdate[] = 'repair_schedule_date = :rsd';
+            $pelvicVals[':rsd'] = $input['repair_schedule_date'];
+            $changes[] = '修理予定日 ' . ($cur['repair_schedule_date'] ?: '—') . ' → ' . $input['repair_schedule_date'];
+        }
     }
     if (array_key_exists('repair_completed_date', $input)) {
         if ($currentStatus !== 4 || !isValidDateString($input['repair_completed_date'])) {
             jsonError('修理完了日は完了後に日付で入力してください');
         }
-        $pelvicUpdate[] = 'repair_completed_date = :rcd';
-        $pelvicVals[':rcd'] = $input['repair_completed_date'];
+        if ((string)$cur['repair_completed_date'] !== $input['repair_completed_date']) {
+            $pelvicUpdate[] = 'repair_completed_date = :rcd';
+            $pelvicVals[':rcd'] = $input['repair_completed_date'];
+            $changes[] = '修理完了日 ' . ($cur['repair_completed_date'] ?: '—') . ' → ' . $input['repair_completed_date'];
+        }
+    }
+    $memoChanged = isset($input['memo']) && $memoRow !== null
+        && (string)$input['memo'] !== (string)($memoRow['memo'] ?? '');
+    if ($memoChanged) {
+        $changes[] = 'メモを変更';
     }
     try {
         beginTransaction();
@@ -75,17 +107,23 @@ if ($orderType === 'pelvic-repair') {
                 $pelvicVals
             );
         }
-        if (isset($input['memo'])) {
-            $latestHistory = getOne(
-                'SELECT id FROM order_status_history WHERE order_id = :oid ORDER BY id DESC LIMIT 1',
-                [':oid' => $orderId]
+        if ($memoChanged) {
+            execute(
+                'UPDATE order_status_history SET memo = :memo WHERE id = :id',
+                [':memo' => (string)$input['memo'], ':id' => $memoRow['id']]
             );
-            if ($latestHistory !== null) {
-                execute(
-                    'UPDATE order_status_history SET memo = :memo WHERE id = :id',
-                    [':memo' => (string)$input['memo'], ':id' => $latestHistory['id']]
-                );
-            }
+        }
+        if (!empty($changes)) {
+            execute(
+                'INSERT INTO order_status_history (order_id, status, changed_by, memo)
+                 VALUES (:oid, :status, :by, :memo)',
+                [
+                    ':oid'    => $orderId,
+                    ':status' => $currentStatus,
+                    ':by'     => $user['name'],
+                    ':memo'   => PELVIC_FIX_MEMO_PREFIX . implode('／', $changes),
+                ]
+            );
         }
         commit();
     } catch (Throwable $e) {

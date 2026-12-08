@@ -867,15 +867,20 @@ function renderStatusHistory(o) {
   var html = '<div class="status-history"><div class="status-history-title">ステータス履歴</div>';
   html += '<div class="status-timeline">';
   var history = o.status_history || [];
+  // 「← 現在」は修正記録を除いた最新のステータス行に付ける
+  var currentIdx = history.length - 1;
+  while (currentIdx > 0 && o.type === 'pelvic-repair' && isFixHistory(history[currentIdx])) currentIdx--;
   for (var i = history.length - 1; i >= 0; i--) {
     var h = history[i];
-    var isCurrent = (i === history.length - 1);
+    var isFix = o.type === 'pelvic-repair' && isFixHistory(h);
+    var isCurrent = (i === currentIdx);
+    var label = isFix ? '対応情報を修正' : getStatusLabel(h.status, o.type);
     html += '<div class="timeline-item">';
     html += '<div class="timeline-dot ' + (isCurrent ? 'current' : 'past') + '"></div>';
-    html += '<div class="timeline-status ' + (isCurrent ? 'current' : 'past') + '">' + getStatusLabel(h.status, o.type) + (isCurrent ? ' ← 現在' : '') + '</div>';
+    html += '<div class="timeline-status ' + (isCurrent ? 'current' : 'past') + '">' + label + (isCurrent ? ' ← 現在' : '') + '</div>';
     html += '<div class="timeline-meta">' + escapeHtml(h.changed_at) + ' — ' + escapeHtml(h.changed_by || '') + '</div>';
     if (h.memo) {
-      html += '<div class="timeline-memo">' + escapeHtml(h.memo) + '</div>';
+      html += '<div class="timeline-memo">' + escapeHtml(isFix ? h.memo.slice(PELVIC_FIX_PREFIX.length) : h.memo) + '</div>';
     }
     html += '</div>';
   }
@@ -1139,11 +1144,10 @@ function openStatusModal(orderId, action) {
         '<td colspan="3" style="padding:6px 10px;text-align:right;border:1px solid #e2e8f0">見積金額（再計算）</td>' +
         '<td id="editItemsTotal" style="padding:6px 10px;text-align:right;border:1px solid #e2e8f0;font-variant-numeric:tabular-nums">¥0</td>' +
         '</tr></tfoot></table></div>';
-    } else if (order.type === 'club-replacement') {
+    } else if (order.type === 'club-replacement' || isSeatOrder) {
       // 代替ゴルフクラブは金額の概念なし（レンタル代替品のため見積不要）
+      // シート交換は見積依頼の段階なので金額なし（見積金額・作業予定日は「修理待ちにする」で入力）
       amountBlock = '';
-    } else if (isSeatOrder) {
-      amountBlock = '<div class="modal-info">業者へ見積を依頼した段階です。見積金額と作業予定日は、見積を受け取ったあと「修理待ちにする」で入力します。</div>';
     } else {
       amountBlock =
         '<div class="modal-row"><span class="modal-label">見積金額 <span class="required">*</span></span><input class="modal-input" id="modalAmount" type="text" inputmode="numeric" maxlength="11" placeholder="金額を入力"></div>';
@@ -1696,7 +1700,10 @@ function getEditableFields(o) {
   var fields = [];
   if (o.type === 'pelvic-repair') {
     if (!canEditResponseInfo(o)) return fields;
-    fields.push({ key: 'repair_schedule_date', label: '修理予定日', type: 'date', value: o.repair_schedule_date });
+    // 修理予定日は修理手配済の間のみ。完了後は修理完了日とメモだけ（2026-12-03）
+    if (o.status === STATUS.ORDERED) {
+      fields.push({ key: 'repair_schedule_date', label: '修理予定日', type: 'date', value: o.repair_schedule_date });
+    }
     if (o.status === STATUS.COMPLETED) {
       fields.push({ key: 'repair_completed_date', label: '修理完了日', type: 'date', value: o.repair_completed_date });
     }
@@ -1750,9 +1757,16 @@ function getEditableFields(o) {
 function findHistoryIndex(o, status) {
   if (!o.status_history) return -1;
   for (var i = o.status_history.length - 1; i >= 0; i--) {
+    if (o.type === 'pelvic-repair' && isFixHistory(o.status_history[i])) continue;  // 修正記録の行はメモ編集の対象外
     if (o.status_history[i].status === status) return i;
   }
   return -1;
+}
+
+// 骨盤底筋チェア修理の対応情報修正の記録行（api: PELVIC_FIX_MEMO_PREFIX と同一）
+var PELVIC_FIX_PREFIX = '【修正】';
+function isFixHistory(h) {
+  return !!h && typeof h.memo === 'string' && h.memo.indexOf(PELVIC_FIX_PREFIX) === 0;
 }
 
 function openEditInfoModal(orderId) {
